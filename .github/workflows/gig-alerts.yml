@@ -1,0 +1,54 @@
+name: Gig alerts
+
+on:
+  schedule:
+    # Every 10 minutes (at :04, :14, :24 ...). GitHub may start runs a few minutes late.
+    # Private repository? Change this to "4,34 * * * *" (every 30 minutes) to stay inside the free minutes.
+    - cron: "4-59/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Test: send the 3 newest matching gigs, even ones you already got"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gig-alerts
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Look for new gigs
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SKIP_COUNTRIES: ${{ vars.SKIP_COUNTRIES }}
+          SKIP_CURRENCIES: ${{ vars.SKIP_CURRENCIES }}
+          TEST_RUN: ${{ inputs.test == true }}
+        run: node gig-alerts.mjs
+
+      - name: Remember which gigs were sent
+        if: always()
+        run: |
+          git add state/sent.json
+          if git diff --cached --quiet; then
+            echo "Nothing new to remember."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Remember sent gigs"
+          git pull --rebase --quiet
+          git push

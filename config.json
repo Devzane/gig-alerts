@@ -1,0 +1,24 @@
+{
+  "keywords": [
+    "n8n", "make.com", "integromat", "zapier", "ai agent", "ai agents", "chatbot", "chatbots", "chat bot",
+    "voice agent", "voice ai", "ai voice", "vapi", "retell", "voiceflow", "gohighlevel", "ghl", "rpa", "power automate",
+    "pipedream", "activepieces", "flowise", "langchain", "relevance ai", "botpress", "manychat", "whatsapp bot"
+  ],
+  "titleOnlyKeywords": [
+    "automation", "automations", "automate", "automated", "ai automation", "workflow automation", "agentic"
+  ],
+  "excludeWords": [
+    "test automation", "qa automation", "automation testing", "automation tester", "selenium",
+    "home automation", "industrial automation", "plc", "data entry", "crestron", "building automation", "lighting automation",
+    "commission", "commission-based", "comisión", "comissão"
+  ],
+  "freelancerSearches": ["n8n", "zapier", "make.com", "automation", "chatbot", "ai agent"],
+  "skipCountries": [],
+  "skipCurrencies": [],
+  "minBudgetUSD": 50,
+  "minHourlyUSD": 10,
+  "extraRssFeeds": [],
+  "maxAgeHours": 72,
+  "maxAlertsPerRun": 10,
+  "firstRunAlerts": 5
+}

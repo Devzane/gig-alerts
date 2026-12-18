@@ -1,0 +1,97 @@
+# Gig alerts
+
+Free AI automation gig alerts on Telegram, run by GitHub Actions. You don't need a server, a credit card or a computer that stays on.
+
+Every 10 minutes GitHub runs `gig-alerts.mjs`, which checks:
+
+| Source | What you get |
+|---|---|
+| n8n Community → Jobs | People hiring n8n / AI automation builders |
+| Make Community → Hire a Pro | People hiring Make.com builders |
+| Freelancer.com | New projects for your search words |
+| Hacker News | "SEEKING FREELANCER" posts that match your keywords |
+| RemoteOK, We Work Remotely | Remote jobs whose title matches your keywords (checked once an hour) |
+
+It skips "I'm offering my services" posts, commission-only roles, clients in the countries and currencies you choose, and budgets under your minimum. It never sends the same gig twice.
+
+## Setup (about 15 minutes)
+
+### 1. Create your Telegram bot
+1. In Telegram, open **@BotFather** and send `/newbot`. Follow the steps.
+2. Copy the **token** it gives you (looks like `123456789:AAH...`). Keep it private.
+3. Open your new bot and press **Start**. It can't message you until you do this.
+4. Find your **chat ID**: in a browser, open `https://api.telegram.org/bot<TOKEN>/getUpdates` with your token in place of `<TOKEN>`. Find `"chat":{"id":` and copy the number after it. If you see `"result":[]`, send your bot "hi" and reload.
+
+### 2. Create the repository
+1. Go to **github.com/new**.
+2. Name it `gig-alerts`.
+3. Choose **Public**. Public repositories get unlimited free GitHub Actions minutes. Your token, chat ID and country filter stay hidden in GitHub's settings (steps 4 and 5), not in the code. If you prefer **Private**, see "Private repository" below.
+4. Click **Create repository**.
+
+### 3. Upload the files
+1. On the new, empty repository page, click **uploading an existing file**.
+2. Drag in **everything inside** this folder, including the `.github` folder: `.github`, `state`, `config.json`, `gig-alerts.mjs`, `README.md`.
+3. Click **Commit changes**.
+
+Check that `.github/workflows/gig-alerts.yml` appears in the repository. Some browsers skip folders that start with a dot. If it's missing, click **Add file → Create new file**, type `.github/workflows/gig-alerts.yml` as the name, paste in that file's contents, and commit.
+
+### 4. Add your secrets
+In the repository, go to **Settings → Secrets and variables → Actions**. On the **Secrets** tab, click **New repository secret** and add these two:
+
+| Name | Value |
+|---|---|
+| `TELEGRAM_BOT_TOKEN` | your bot token |
+| `TELEGRAM_CHAT_ID` | your chat ID |
+
+### 5. Add your client filters
+On the same page, open the **Variables** tab. Click **New repository variable** and add:
+
+| Name | Value |
+|---|---|
+| `SKIP_COUNTRIES` | `India` |
+| `SKIP_CURRENCIES` | `INR` |
+
+They live here rather than in `config.json`, so they aren't shown publicly. Separate several with commas. To turn a filter off, delete its variable.
+
+### 6. Start it
+1. Open the **Actions** tab. If GitHub asks, click to enable workflows.
+2. Click **Gig alerts** → **Run workflow** → **Run workflow**.
+3. Within a minute you should get up to 5 recent gigs on Telegram.
+
+After that it runs by itself every 10 minutes.
+
+**To check that it's working at any time:** use **Run workflow** with the **Test** box ticked. It sends the 3 newest matching gigs again, even ones you already got.
+
+## Change what it looks for
+
+Edit `config.json` on GitHub (open it, then click the pencil icon). Lists are in `[ "quotes", "and", "commas" ]`.
+
+| Setting | What it does |
+|---|---|
+| `keywords` | Specific words (tool names like n8n, Zapier, chatbot). A gig matches if one appears anywhere in it. |
+| `titleOnlyKeywords` | General words like "automation". These only count in the gig's title, because in descriptions they match too many unrelated jobs. |
+| `excludeWords` | Gigs containing any of these are skipped (for example "test automation", "commission"). |
+| `freelancerSearches` | Each item is a separate search on Freelancer.com. |
+| `minBudgetUSD` / `minHourlyUSD` | Skip Freelancer.com gigs paying less than this, converted to USD (defaults: 50 fixed, 10 per hour). |
+| `extraRssFeeds` | Any RSS feed links to check too. Items must match your keywords. |
+| `maxAgeHours` | Ignore posts older than this (default 72). |
+| `maxAlertsPerRun` | The most messages per run (default 10). Extra gigs are sent on the next run. |
+| `firstRunAlerts` | How many gigs to send on the very first run (default 5). |
+| `skipCountries` / `skipCurrencies` | Same as the variables in step 5. Use the variables instead if your repository is public. |
+
+## Good to know
+
+- **Runs can be a few minutes late.** GitHub starts scheduled runs when it has free capacity.
+- **Commits from github-actions:** after each run that sends gigs, a small commit called "Remember sent gigs" updates `state/sent.json`. That file is how it remembers what you already got.
+- **Private repository:** private repositories get 2,000 free minutes a month. In `.github/workflows/gig-alerts.yml`, change `"4-59/10 * * * *"` to `"4,34 * * * *"` so it runs every 30 minutes and stays free.
+- **If a run fails** (for example, a wrong token or chat ID), GitHub emails you. Open **Actions**, click the red run, then **Look for new gigs** to see the reason. "chat not found" means the chat ID is wrong, or you haven't pressed **Start** in your bot.
+- **If one source is down**, the others still run, and the run log shows a warning for it.
+- **Auto-pause after 60 days:** GitHub pauses schedules in public repositories after 60 days with no activity. The "Remember sent gigs" commits count as activity, so it stays on while gigs keep arriving. If it ever pauses, open **Actions → Gig alerts → Enable workflow**.
+- **Run log:** each run lists every matching gig and the word that matched it. Use this to tune your keywords.
+
+## Not included
+
+- **Upwork:** has no public job feed since 2024.
+- **Reddit:** blocks automated reading without an approved API app.
+- **LinkedIn and Facebook groups:** don't allow automated reading.
+- **X (Twitter):** reading posts through its API is paid. Use a Grok automation for X instead.
