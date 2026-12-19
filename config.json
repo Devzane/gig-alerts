@@ -10,9 +10,11 @@
   "excludeWords": [
     "test automation", "qa automation", "automation testing", "automation tester", "selenium",
     "home automation", "industrial automation", "plc", "data entry", "crestron", "building automation", "lighting automation",
-    "commission", "commission-based", "comisión", "comissão"
+    "commission", "commission-based", "comisión", "comissão",
+    "intune", "endpoint management", "endpoint platform", "it automation", "cybersecurity analyst"
   ],
   "freelancerSearches": ["n8n", "zapier", "make.com", "automation", "chatbot", "ai agent"],
+  "himalayasSearches": ["ai automation", "automation", "n8n", "ai agent", "chatbot"],
   "skipCountries": [],
   "skipCurrencies": [],
   "minBudgetUSD": 50,

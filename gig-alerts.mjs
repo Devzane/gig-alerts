@@ -47,16 +47,35 @@ const maxAlerts = Number(cfg.maxAlertsPerRun) || 10;
 const firstRunAlerts = Number(cfg.firstRunAlerts) || 5;
 
 // ---------- where to look ----------
-// Big job boards change slowly, so they are checked about once an hour (in the first 10 minutes of each hour).
-const boardsDue = MANUAL || new Date().getUTCMinutes() < 10;
+// Slower sources are checked once an hour (first 10 minutes of the hour) or every 6 hours, to be polite to those sites.
+const nowDate = new Date();
+const hourlyDue = MANUAL || nowDate.getUTCMinutes() < 10;
+const sixHourlyDue = MANUAL || (nowDate.getUTCMinutes() < 10 && nowDate.getUTCHours() % 6 === 0);
 const sources = [
   { source: 'n8n Community · Jobs', type: 'discourse', base: 'https://community.n8n.io', url: 'https://community.n8n.io/c/jobs/13.json' },
   { source: 'Make Community · Hire a Pro', type: 'discourse', base: 'https://community.make.com', url: 'https://community.make.com/c/hire-a-pro/50.json' },
   { source: 'Hacker News · Seeking freelancer', type: 'hn', url: 'https://hn.algolia.com/api/v1/search_by_date?query=%22seeking%20freelancer%22&tags=comment&hitsPerPage=50' },
-  ...(boardsDue
+  ...(hourlyDue
     ? [
+        // Help forums: only posts where the person offers to pay are kept
+        { source: 'n8n Forum · Paid help', type: 'rss', paidHelp: true, url: 'https://community.n8n.io/c/help-me-build-my-workflow/36.rss' },
+        { source: 'n8n Forum · Paid help', type: 'rss', paidHelp: true, url: 'https://community.n8n.io/c/questions/12.rss' },
+        { source: 'Make Forum · Paid help', type: 'rss', paidHelp: true, url: 'https://community.make.com/c/questions/66.rss' },
+        { source: 'Make Forum · Paid help', type: 'rss', paidHelp: true, url: 'https://community.make.com/c/beginner-questions/65.rss' },
+        { source: 'Bubble Forum · Jobs', type: 'discourse', base: 'https://forum.bubble.io', needsKeyword: true, url: 'https://forum.bubble.io/c/jobs-freelance/13.json' },
         { source: 'RemoteOK', type: 'remoteok', url: 'https://remoteok.com/api' },
         { source: 'We Work Remotely', type: 'rss', url: 'https://weworkremotely.com/remote-jobs.rss' },
+        ...list(cfg.himalayasSearches).map((q) => ({
+          source: 'Himalayas',
+          type: 'himalayas',
+          url: 'https://himalayas.app/jobs/api/search?sort=recent&limit=20&q=' + encodeURIComponent(q),
+        })),
+      ]
+    : []),
+  ...(sixHourlyDue
+    ? [
+        { source: 'Remotive', type: 'remotive', url: 'https://remotive.com/api/remote-jobs?search=automation&limit=50' },
+        { source: 'Jobicy', type: 'jobicy', url: 'https://jobicy.com/api/v2/remote-jobs?count=50&tag=automation' },
       ]
     : []),
   ...list(cfg.freelancerSearches).map((q) => ({
@@ -143,7 +162,7 @@ function readSource(src, body) {
   if (src.type === 'discourse') {
     for (const t of json().topic_list?.topics || []) {
       if (t.pinned || t.archived) continue; // n8n closes every job post to replies, so "closed" is normal
-      out.push({ id: src.base + '#' + t.id, title: decode(t.title), text: strip(t.excerpt), url: src.base + '/t/' + t.slug + '/' + t.id, posted: toTime(t.created_at), forum: true });
+      out.push({ id: src.base + '#' + t.id, title: decode(t.title), text: strip(t.excerpt), url: src.base + '/t/' + t.slug + '/' + t.id, posted: toTime(t.created_at), forum: true, needsKeyword: !!src.needsKeyword });
     }
   } else if (src.type === 'freelancer') {
     for (const p of json().result?.projects || []) {
@@ -185,7 +204,51 @@ function readSource(src, body) {
   } else if (src.type === 'rss') {
     for (const it of parseFeed(body)) {
       if (!it.link) continue;
-      out.push({ id: 'rss#' + (it.guid || it.link), title: it.title, matchText: it.title, text: it.text, url: it.link, posted: toTime(it.date), budget: it.extra, location: it.location });
+      if (src.paidHelp) {
+        out.push({ id: 'rss#' + (it.guid || it.link), title: it.title, text: it.text, url: it.link, posted: toTime(it.date), paidHelp: true });
+      } else {
+        out.push({ id: 'rss#' + (it.guid || it.link), title: it.title, matchText: it.title, text: it.text, url: it.link, posted: toTime(it.date), budget: it.extra, location: it.location });
+      }
+    }
+  } else if (src.type === 'himalayas') {
+    for (const j of json().jobs || []) {
+      const url = j.guid || j.applicationLink;
+      out.push({
+        id: 'himalayas#' + url,
+        title: decode(j.title) + (j.companyName ? ' — ' + decode(j.companyName) : ''),
+        matchText: j.title,
+        text: strip(j.excerpt || j.description),
+        url,
+        posted: toTime(j.pubDate),
+        budget: [j.employmentType, money(j.minSalary, j.maxSalary, j.currency, j.salaryPeriod ? ' per ' + String(j.salaryPeriod).replace(/ly$/, '').replace('annual', 'year') : '')].filter(Boolean).join(' · '),
+        location: (j.locationRestrictions || []).join(' '),
+      });
+    }
+  } else if (src.type === 'remotive') {
+    for (const j of json().jobs || []) {
+      out.push({
+        id: 'remotive#' + j.id,
+        title: decode(j.title) + (j.company_name ? ' — ' + decode(j.company_name) : ''),
+        matchText: [j.title, ...(j.tags || [])].join(' · '),
+        text: strip(j.description),
+        url: j.url,
+        posted: toTime(j.publication_date && !/[zZ]|[+-]\d\d:?\d\d$/.test(j.publication_date) ? j.publication_date + 'Z' : j.publication_date),
+        budget: [j.job_type && String(j.job_type).replace(/_/g, ' '), j.salary].filter(Boolean).join(' · '),
+        location: j.candidate_required_location || '',
+      });
+    }
+  } else if (src.type === 'jobicy') {
+    for (const j of json().jobs || []) {
+      out.push({
+        id: 'jobicy#' + j.id,
+        title: decode(j.jobTitle) + (j.companyName ? ' — ' + decode(j.companyName) : ''),
+        matchText: j.jobTitle,
+        text: strip(j.jobExcerpt || j.jobDescription),
+        url: j.url,
+        posted: toTime(j.pubDate),
+        budget: money(j.salaryMin, j.salaryMax, j.salaryCurrency, j.salaryPeriod ? ' per ' + String(j.salaryPeriod).replace(/ly$/, '').replace('annual', 'year') : ''),
+        location: j.jobGeo || '',
+      });
     }
   }
   return out.map((g) => ({ ...g, source: src.source }));
@@ -209,11 +272,16 @@ function isGig(g) {
   const all = g.title + ' ' + g.text;
   if (EXCLUDE && EXCLUDE.test(g.matchText || all)) return false;
   if (!clientOk(g)) return false;
-  if (g.forum) return isHiringPost(g.title, g.text); // the n8n and Make boards are all automation work
+  if (g.paidHelp) return OFFERS_TO_PAY.test(norm(g.title + ' ' + g.text)); // help forums: only people offering to pay
+  if (g.forum && !isHiringPost(g.title, g.text)) return false;
+  if (g.forum && !g.needsKeyword) return true; // the n8n and Make job boards are all automation work
   return matchedWord(g) !== null;
 }
+// Phrases that show someone on a help forum wants to pay for the work (kept strict to avoid false alarms)
+const OFFERS_TO_PAY = /\b(?:willing to pay|happy to pay|ready to pay|will pay|i'll pay|i can pay|we can pay|we'll pay|paid help|paid support|paid consult(?:ation|ing)?|pay (?:someone|somebody|a freelancer|an expert|a developer|for (?:help|this|someone))|hire (?:someone|somebody|a freelancer|an expert|a developer|a dev)|looking to hire|want to hire|need to hire|budget (?:is|of|around|for this)|compensate|compensation for)\b/i;
 function matchedWord(g) {
-  if (g.forum) return 'hiring post';
+  if (g.paidHelp) return 'offers to pay';
+  if (g.forum && !g.needsKeyword) return 'hiring post';
   const m = (KEYWORDS && (g.matchText || g.title + ' ' + g.text).match(KEYWORDS)) || (TITLE_KEYWORDS && (g.matchText || g.title).match(TITLE_KEYWORDS));
   if (m) return m[0].toLowerCase();
   return KEYWORDS || TITLE_KEYWORDS ? null : 'any';

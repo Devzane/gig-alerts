@@ -4,13 +4,18 @@ Free AI automation gig alerts on Telegram, run by GitHub Actions. You don't need
 
 Every 10 minutes GitHub runs `gig-alerts.mjs`, which checks:
 
-| Source | What you get |
-|---|---|
-| n8n Community → Jobs | People hiring n8n / AI automation builders |
-| Make Community → Hire a Pro | People hiring Make.com builders |
-| Freelancer.com | New projects for your search words |
-| Hacker News | "SEEKING FREELANCER" posts that match your keywords |
-| RemoteOK, We Work Remotely | Remote jobs whose title matches your keywords (checked once an hour) |
+| Source | What you get | How often |
+|---|---|---|
+| n8n Community → Jobs | People hiring n8n / AI automation builders | Every 10 min |
+| Make Community → Hire a Pro | People hiring Make.com builders | Every 10 min |
+| Freelancer.com | New projects for your search words | Every 10 min |
+| Hacker News | "SEEKING FREELANCER" posts that match your keywords | Every 10 min |
+| n8n and Make help forums | Questions where the person offers to pay ("willing to pay", "looking to hire"…) | Every hour |
+| Bubble Forum → Jobs | Hiring posts that mention your keywords | Every hour |
+| Himalayas | Remote jobs for your search words, newest first | Every hour |
+| RemoteOK, We Work Remotely | Remote jobs whose title matches your keywords | Every hour |
+| Remotive, Jobicy | Remote automation jobs whose title matches your keywords | Every 6 hours |
+| Your own feeds | Anything in `extraRssFeeds`, like Google Alerts (see below) | Every 10 min |
 
 It skips "I'm offering my services" posts, commission-only roles, clients in the countries and currencies you choose, and budgets under your minimum. It never sends the same gig twice.
 
@@ -72,12 +77,25 @@ Edit `config.json` on GitHub (open it, then click the pencil icon). Lists are in
 | `titleOnlyKeywords` | General words like "automation". These only count in the gig's title, because in descriptions they match too many unrelated jobs. |
 | `excludeWords` | Gigs containing any of these are skipped (for example "test automation", "commission"). |
 | `freelancerSearches` | Each item is a separate search on Freelancer.com. |
+| `himalayasSearches` | Each item is a separate search on Himalayas. |
 | `minBudgetUSD` / `minHourlyUSD` | Skip Freelancer.com gigs paying less than this, converted to USD (defaults: 50 fixed, 10 per hour). |
 | `extraRssFeeds` | Any RSS feed links to check too. Items must match your keywords. |
 | `maxAgeHours` | Ignore posts older than this (default 72). |
 | `maxAlertsPerRun` | The most messages per run (default 10). Extra gigs are sent on the next run. |
 | `firstRunAlerts` | How many gigs to send on the very first run (default 5). |
 | `skipCountries` / `skipCurrencies` | Same as the variables in step 5. Use the variables instead if your repository is public. |
+
+## Add Google Alerts
+
+Google Alerts can watch the whole web for phrases like "hiring n8n developer" and feed them to this bot.
+
+1. Go to **google.com/alerts** and sign in.
+2. Type a phrase in quotes, for example `"hiring n8n developer"` or `"need a make.com expert"`.
+3. Click **Show options** and set **Deliver to** to **RSS feed**. Click **Create Alert**.
+4. Next to the alert, click the RSS icon and copy the link from your browser's address bar.
+5. In `config.json`, paste it into `extraRssFeeds`, for example `"extraRssFeeds": ["https://www.google.com/alerts/feeds/..."]`. For several feeds, separate them with commas.
+
+An alert's result only reaches you if its title contains one of your keywords.
 
 ## Good to know
 
@@ -95,3 +113,4 @@ Edit `config.json` on GitHub (open it, then click the pencil icon). Lists are in
 - **Reddit:** blocks automated reading without an approved API app.
 - **LinkedIn and Facebook groups:** don't allow automated reading.
 - **X (Twitter):** reading posts through its API is paid. Use a Grok automation for X instead.
+- **GitHub bounties:** issues labelled "bounty" turned out to be mostly spam and crypto schemes.
