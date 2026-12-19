@@ -19,7 +19,9 @@ const CHAT_ID = (process.env.TELEGRAM_CHAT_ID || '').trim();
 const TELEGRAM_API = process.env.TELEGRAM_API || 'https://api.telegram.org';
 const ON_GITHUB = process.env.GITHUB_ACTIONS === 'true';
 const TEST_RUN = process.env.TEST_RUN === 'true';
-const MANUAL = !ON_GITHUB || process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+// A person clicking "Run workflow" (not the GitHub schedule or the outside timer): check every source right away.
+const AUTO_RUN = process.env.AUTO_RUN === 'true';
+const MANUAL = !ON_GITHUB || (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' && !AUTO_RUN);
 const DRY_RUN = !TOKEN || !CHAT_ID;
 const USER_AGENT = 'gig-alerts/1.0 (personal job alerts)';
 const now = Date.now();
@@ -360,6 +362,8 @@ async function main() {
     return;
   }
 
+  const kind = MANUAL ? 'Manual run' : AUTO_RUN ? 'Timer run' : 'GitHub schedule run';
+  console.log(`${kind}: checking ${sources.length} sources${MANUAL || hourlyDue ? '' : ' (hourly sources wait for the next hour)'}.`);
   const found = [];
   let failed = 0;
   for (const src of sources) {
