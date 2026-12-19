@@ -63,9 +63,40 @@ They live here rather than in `config.json`, so they aren't shown publicly. Sepa
 2. Click **Gig alerts** → **Run workflow** → **Run workflow**.
 3. Within a minute you should get up to 5 recent gigs on Telegram.
 
-After that it runs by itself every 10 minutes.
+After that it runs by itself, but see step 7 for the 10-minute timing.
 
 **To check that it's working at any time:** use **Run workflow** with the **Test** box ticked. It sends the 3 newest matching gigs again, even ones you already got.
+
+### 7. Make it run every 10 minutes (recommended)
+GitHub's own schedule is "best effort". In practice it has only started this workflow every 3–6 hours. A free outside timer fixes that by pressing **Run workflow** for you every 10 minutes through GitHub's API. GitHub's schedule stays on as a backup.
+
+**a. Create a GitHub token that can only start this bot**
+1. Open **github.com/settings/personal-access-tokens/new** (Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token).
+2. **Token name:** `gig-alerts timer`. **Expiration:** the longest offered. Set yourself a reminder to renew it.
+3. **Repository access:** **Only select repositories** → `gig-alerts`.
+4. **Permissions → Repository permissions → Actions:** **Read and write**. Leave everything else as it is.
+5. Click **Generate token** and copy it (it starts with `github_pat_`).
+
+This token can start and manage runs of `gig-alerts`. It can't change your code, read your secrets or touch your other repositories. You can delete it any time on the same settings page.
+
+**b. Set up the timer on cron-job.org (free)**
+1. Sign up at **cron-job.org** and click **Create cronjob**.
+2. **Title:** `Gig alerts`
+3. **URL:** `https://api.github.com/repos/Devzane/gig-alerts/actions/workflows/gig-alerts.yml/dispatches`
+4. **Execution schedule:** every 10 minutes.
+5. Open the **Advanced** tab. Set **Request method** to **POST** and add these headers:
+
+   | Header | Value |
+   |---|---|
+   | `Authorization` | `Bearer ` followed by your token |
+   | `Accept` | `application/vnd.github+json` |
+   | `X-GitHub-Api-Version` | `2022-11-28` |
+   | `Content-Type` | `application/json` |
+
+6. **Request body:** `{"ref":"main","inputs":{"auto":"true"}}`
+7. Turn on the email notice for failed runs, then save. If you use **Test run**, a working setup answers **204**.
+
+Within 10 minutes, a new run appears on the **Actions** tab, and its log starts with "Timer run". If cron-job.org reports **401**, the token is wrong or expired. If it reports **403** or **404**, check the token's repository and permission choices.
 
 ## Change what it looks for
 
@@ -99,7 +130,7 @@ An alert's result only reaches you if its title contains one of your keywords.
 
 ## Good to know
 
-- **Runs can be a few minutes late.** GitHub starts scheduled runs when it has free capacity.
+- **Timing:** GitHub's own schedule may run hours apart, which is why step 7 adds an outside timer. Timer runs start within seconds.
 - **Commits from github-actions:** after each run that sends gigs, a small commit called "Remember sent gigs" updates `state/sent.json`. That file is how it remembers what you already got.
 - **Private repository:** private repositories get 2,000 free minutes a month. In `.github/workflows/gig-alerts.yml`, change `"4-59/10 * * * *"` to `"4,34 * * * *"` so it runs every 30 minutes and stays free.
 - **If a run fails** (for example, a wrong token or chat ID), GitHub emails you. Open **Actions**, click the red run, then **Look for new gigs** to see the reason. "chat not found" means the chat ID is wrong, or you haven't pressed **Start** in your bot.
