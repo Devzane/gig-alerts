@@ -12,12 +12,14 @@ Every 10 minutes GitHub runs `gig-alerts.mjs`, which checks:
 | Hacker News | "SEEKING FREELANCER" posts that match your keywords | Every 10 min |
 | n8n and Make help forums | Questions where the person offers to pay ("willing to pay", "looking to hire"…) | Every hour |
 | Bubble Forum → Jobs | Hiring posts that mention your keywords | Every hour |
-| Himalayas | Remote jobs for your search words, newest first | Every hour |
-| RemoteOK, We Work Remotely | Remote jobs whose title matches your keywords | Every hour |
-| Remotive, Jobicy | Remote automation jobs whose title matches your keywords | Every 6 hours |
+| Himalayas | Remote jobs for your search words that are open to your country (`MY_COUNTRY`), newest first | Every hour |
+| RemoteOK, We Work Remotely, Working Nomads | Remote jobs whose title matches your keywords | Every hour |
+| Hacker News → Who is hiring? | Monthly-thread job posts that say remote worldwide, global or Africa | Every hour |
+| Remotive | Remote jobs whose title matches your keywords | Every 6 hours |
+| Jobicy | "Anywhere" remote jobs whose title matches your keywords | Every 6 hours |
 | Your own feeds | Anything in `extraRssFeeds`, like Google Alerts (see below) | Every 10 min |
 
-It skips "I'm offering my services" posts, commission-only roles, clients in the countries and currencies you choose, and budgets under your minimum. It never sends the same gig twice.
+It skips "I'm offering my services" posts, commission-only roles, clients in the countries and currencies you choose, and budgets under your minimum. With `MY_COUNTRY` set, it also skips roles you can't apply to from your country, such as "US only" (see [Only roles open to you](#only-roles-open-to-you)). It never sends the same gig twice.
 
 ## Setup (about 15 minutes)
 
@@ -48,13 +50,14 @@ In the repository, go to **Settings → Secrets and variables → Actions**. On 
 | `TELEGRAM_BOT_TOKEN` | your bot token |
 | `TELEGRAM_CHAT_ID` | your chat ID |
 
-### 5. Add your client filters
+### 5. Add your filters
 On the same page, open the **Variables** tab. Click **New repository variable** and add:
 
-| Name | Value |
-|---|---|
-| `SKIP_COUNTRIES` | `India` |
-| `SKIP_CURRENCIES` | `INR` |
+| Name | Value | What it does |
+|---|---|---|
+| `MY_COUNTRY` | your country in English, for example `Nigeria` | Only alert on roles open to applicants in this country |
+| `SKIP_COUNTRIES` | `India` | Skip clients in these countries |
+| `SKIP_CURRENCIES` | `INR` | Skip gigs paid in these currencies |
 
 They live here rather than in `config.json`, so they aren't shown publicly. Separate several with commas. To turn a filter off, delete its variable.
 
@@ -114,7 +117,20 @@ Edit `config.json` on GitHub (open it, then click the pencil icon). Lists are in
 | `maxAgeHours` | Ignore posts older than this (default 72). |
 | `maxAlertsPerRun` | The most messages per run (default 10). Extra gigs are sent on the next run. |
 | `firstRunAlerts` | How many gigs to send on the very first run (default 5). |
-| `skipCountries` / `skipCurrencies` | Same as the variables in step 5. Use the variables instead if your repository is public. |
+| `openToRegions` | Location words that mean a job-board role is open to you (see [Only roles open to you](#only-roles-open-to-you)). |
+| `myCountry` / `skipCountries` / `skipCurrencies` | Same as the variables in step 5. Use the variables instead if your repository is public. |
+
+## Only roles open to you
+
+With the `MY_COUNTRY` variable set (step 5), every gig is checked for where applicants may live:
+
+- **Job boards with a location field** (RemoteOK, We Work Remotely, Himalayas, Working Nomads, Remotive, Jobicy): the location must name your country, or a region that covers it. That means worldwide, anywhere in the world, global, Africa, West Africa or EMEA. A CET/GMT/UTC+1 time zone also counts, because it matches West African working hours (WAT is UTC+1). Lists that name other countries only, like "US Only", "Europe" or "USA, Canada, South Africa", are skipped. "South Africa" doesn't count as Africa.
+- **Freelance and forum posts** (Freelancer.com, the n8n, Make and Bubble forums, Hacker News): these rarely state a location, so they're kept unless they limit who can apply, for example "US only", "must be based in the UK", "authorized to work in the United States" or "Remote (US)".
+- **Alerts from job boards show a 📍 line** with the allowed locations, for example "📍 Worldwide" or "📍 Nigeria + 40 more countries".
+
+To add a region, put it in `openToRegions` in `config.json`. To turn the check off, delete the `MY_COUNTRY` variable.
+
+The check reads what the post says, so it can't catch a limit the post never mentions. If a job turns out not to accept your country, add a distinctive word from it to `excludeWords`.
 
 ## Add Google Alerts
 
