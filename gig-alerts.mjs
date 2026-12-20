@@ -402,12 +402,21 @@ async function download(url) {
 }
 async function sendTelegram(text) {
   for (let attempt = 1; attempt <= 3; attempt++) {
-    const res = await fetch(TELEGRAM_API + '/bot' + TOKEN + '/sendMessage', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: CHAT_ID, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }),
-      signal: AbortSignal.timeout(20000),
-    });
+    let res;
+    try {
+      res = await fetch(TELEGRAM_API + '/bot' + TOKEN + '/sendMessage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: CHAT_ID, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } }),
+        signal: AbortSignal.timeout(20000),
+      });
+    } catch (e) {
+      // network blip between GitHub and Telegram: wait and try again
+      if (attempt === 3) throw new Error('Could not reach Telegram (' + e.message + ')');
+      warn('Could not reach Telegram (' + e.message + '), trying again.');
+      await sleep(attempt * 5000);
+      continue;
+    }
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) return;
     if (res.status === 429 && body.parameters?.retry_after) {
