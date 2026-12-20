@@ -41,6 +41,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           SKIP_COUNTRIES: ${{ vars.SKIP_COUNTRIES }}
           SKIP_CURRENCIES: ${{ vars.SKIP_CURRENCIES }}
+          MY_COUNTRY: ${{ vars.MY_COUNTRY }}
           TEST_RUN: ${{ inputs.test == true }}
           AUTO_RUN: ${{ inputs.auto == true || inputs.auto == 'true' }}
         run: node gig-alerts.mjs

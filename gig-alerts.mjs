@@ -44,6 +44,29 @@ const SKIP_CURRENCY = new Set(envList('SKIP_CURRENCIES', cfg.skipCurrencies).map
 const CURRENCY_TEXT = { INR: /₹|\binr\b|\blakhs?\b|\bcrores?\b|\brs\.?\s?\d/i }; // how a currency shows up in free text
 const minFixedUSD = Number(cfg.minBudgetUSD) || 0;
 const minHourlyUSD = Number(cfg.minHourlyUSD) || 0;
+// Where you can work from. Set MY_COUNTRY (a repository variable) to turn on the location check.
+const MY_COUNTRY = (process.env.MY_COUNTRY || cfg.myCountry || '').trim();
+const LOCATION_CHECK = !!MY_COUNTRY;
+const OPEN_PLACES = anyOf([...words(cfg.openToRegions), MY_COUNTRY.toLowerCase()].filter(Boolean)); // job board location fields
+const OPEN_TEXT = anyOf(['africa', 'african', MY_COUNTRY.toLowerCase()].filter(Boolean)); // a post that names your country or region
+const TZ_OK = /\b(?:cet|cest|gmt|wat|utc\s?\+\s?[0-2]|europe(?:an)? time ?zones?)\b/i; // time-zone-only listings that fit West Africa
+const PLACES = '\\b(?:the )?(?:unitedstates|united states|usa|america|north america|americas|uk|united kingdom|great britain|britain|eu|europe|european union|canada|latam|latin america|australia|new zealand|india|germany|france|spain|poland|portugal|netherlands|brazil|mexico|philippines|singapore|uae|dubai|ireland|italy|sweden|switzerland|japan|apac|asia)';
+const RESTRICTED = new RegExp(
+  [
+    PLACES + '[-\\s]*(?:only|based only|residents? only|citizens? only)\\b', // "US only", "UK residents only"
+    '\\b(?:only|exclusively) (?:open |available )?(?:to|for) (?:candidates|applicants|people|residents|freelancers|those|talent)(?: who are)? (?:in|from|based in|located in|living in|residing in) ' + PLACES + '\\b',
+    '\\bmust (?:be|live|reside)(?: physically)?(?: located| based| living| residing)? in ' + PLACES + '\\b',
+    '\\b(?:authori[sz]ed|eligible|authori[sz]ation|right|permit(?:ted)?) to work in ' + PLACES + '\\b',
+    '\\b(?:residents?|citizens?) of ' + PLACES + '\\b',
+    '\\b(?:candidates|applicants|talent) (?:based )?(?:in|from|within) ' + PLACES + '\\b',
+    '\\bremote\\s*[(,\\-–—:|]\\s*' + PLACES + '(?:\\s*only)?\\s*[),|]', // "(Remote, US)", "(remote, Poland, part-time)"
+  ].join('|'),
+  'i'
+);
+const withPlaces = (t) =>
+  norm(t)
+    .replace(/\bU\.S\.(?:A\.)?|\bU\.S\.A\b|\bUSA\b|\bUS\b/g, 'unitedstates') // "US" but not the word "us"
+    .replace(/\b(south|southern|north|northern|east|eastern|central)[\s-]+africa/gi, '$1africa'); // "South Africa" is not all of Africa
 const maxAgeMs = (Number(cfg.maxAgeHours) || 72) * 3600e3;
 const maxAlerts = Number(cfg.maxAlertsPerRun) || 10;
 const firstRunAlerts = Number(cfg.firstRunAlerts) || 5;
@@ -67,17 +90,26 @@ const sources = [
         { source: 'Bubble Forum · Jobs', type: 'discourse', base: 'https://forum.bubble.io', needsKeyword: true, url: 'https://forum.bubble.io/c/jobs-freelance/13.json' },
         { source: 'RemoteOK', type: 'remoteok', url: 'https://remoteok.com/api' },
         { source: 'We Work Remotely', type: 'rss', url: 'https://weworkremotely.com/remote-jobs.rss' },
+        // Himalayas can return only jobs open to your country
         ...list(cfg.himalayasSearches).map((q) => ({
           source: 'Himalayas',
           type: 'himalayas',
-          url: 'https://himalayas.app/jobs/api/search?sort=recent&limit=20&q=' + encodeURIComponent(q),
+          url: 'https://himalayas.app/jobs/api/search?sort=recent&limit=20&q=' + encodeURIComponent(q) + (MY_COUNTRY ? '&country=' + encodeURIComponent(MY_COUNTRY) : ''),
+        })),
+        { source: 'Working Nomads', type: 'workingnomads', url: 'https://www.workingnomads.com/api/exposed_jobs/' },
+        // Hacker News "Who is hiring?" posts that say remote worldwide / global / Africa
+        ...['remote worldwide', 'remote global', 'remote africa'].map((q) => ({
+          source: 'Hacker News · Who is hiring',
+          type: 'hn',
+          hiring: true,
+          url: 'https://hn.algolia.com/api/v1/search_by_date?tags=comment&hitsPerPage=50&query=' + encodeURIComponent(q),
         })),
       ]
     : []),
   ...(sixHourlyDue
     ? [
         { source: 'Remotive', type: 'remotive', url: 'https://remotive.com/api/remote-jobs?search=automation&limit=50' },
-        { source: 'Jobicy', type: 'jobicy', url: 'https://jobicy.com/api/v2/remote-jobs?count=50&tag=automation' },
+        { source: 'Jobicy', type: 'jobicy', url: 'https://jobicy.com/api/v2/remote-jobs?count=50&geo=anywhere' },
       ]
     : []),
   ...list(cfg.freelancerSearches).map((q) => ({
@@ -152,8 +184,9 @@ function parseFeed(xml) {
       text: strip(decode(tag('description') || tag('content:encoded') || tag('content') || tag('summary'))),
       date: tag('pubDate') || tag('published') || tag('updated') || tag('dc:date'),
       guid: strip(tag('guid') || tag('id')),
-      extra: [strip(tag('type')), strip(tag('region'))].filter(Boolean).join(' · '),
-      location: [strip(tag('region')), strip(tag('country')), strip(tag('state'))].filter(Boolean).join(' '),
+      extra: strip(tag('type')),
+      // We Work Remotely: <country> lists the allowed countries when there is a limit, otherwise <region> says e.g. "Anywhere in the World"
+      location: strip(tag('country')) || strip(tag('region')),
     };
   });
 }
@@ -186,8 +219,12 @@ function readSource(src, body) {
   } else if (src.type === 'hn') {
     for (const h of json().hits || []) {
       const text = strip(h.comment_text);
-      if (!/^\s*seeking freelancer/i.test(text)) continue;
-      out.push({ id: 'hn#' + h.objectID, title: cut(text.split('\n')[0], 120), text: text.split('\n').slice(1).join(' '), url: 'https://news.ycombinator.com/item?id=' + h.objectID, posted: toTime(h.created_at_i) });
+      if (src.hiring) {
+        // only job posts (top-level comments) in the monthly "Who is hiring?" thread
+        if (!/^Ask HN: Who is hiring/i.test(h.story_title || '') || h.parent_id !== h.story_id) continue;
+      } else if (!/^\s*seeking freelancer/i.test(text)) continue;
+      const first = text.split('\n')[0];
+      out.push({ id: 'hn#' + h.objectID, title: cut(first, 120), matchText: first, text: text.split('\n').slice(1).join(' '), url: 'https://news.ycombinator.com/item?id=' + h.objectID, posted: toTime(h.created_at_i) });
     }
   } else if (src.type === 'remoteok') {
     for (const j of json()) {
@@ -201,6 +238,7 @@ function readSource(src, body) {
         posted: toTime(j.epoch) || toTime(j.date),
         budget: money(j.salary_min, j.salary_max, 'USD', ' per year'),
         location: j.location || '',
+        structured: true,
       });
     }
   } else if (src.type === 'rss') {
@@ -209,7 +247,7 @@ function readSource(src, body) {
       if (src.paidHelp) {
         out.push({ id: 'rss#' + (it.guid || it.link), title: it.title, text: it.text, url: it.link, posted: toTime(it.date), paidHelp: true });
       } else {
-        out.push({ id: 'rss#' + (it.guid || it.link), title: it.title, matchText: it.title, text: it.text, url: it.link, posted: toTime(it.date), budget: it.extra, location: it.location });
+        out.push({ id: 'rss#' + (it.guid || it.link), title: it.title, matchText: it.title, text: it.text, url: it.link, posted: toTime(it.date), budget: it.extra, location: it.location, structured: !!it.location });
       }
     }
   } else if (src.type === 'himalayas') {
@@ -223,7 +261,8 @@ function readSource(src, body) {
         url,
         posted: toTime(j.pubDate),
         budget: [j.employmentType, money(j.minSalary, j.maxSalary, j.currency, j.salaryPeriod ? ' per ' + String(j.salaryPeriod).replace(/ly$/, '').replace('annual', 'year') : '')].filter(Boolean).join(' · '),
-        location: (j.locationRestrictions || []).join(' '),
+        location: (j.locationRestrictions || []).length ? j.locationRestrictions.join(', ') : 'Worldwide', // Himalayas: no limits = worldwide
+        structured: true,
       });
     }
   } else if (src.type === 'remotive') {
@@ -237,6 +276,7 @@ function readSource(src, body) {
         posted: toTime(j.publication_date && !/[zZ]|[+-]\d\d:?\d\d$/.test(j.publication_date) ? j.publication_date + 'Z' : j.publication_date),
         budget: [j.job_type && String(j.job_type).replace(/_/g, ' '), j.salary].filter(Boolean).join(' · '),
         location: j.candidate_required_location || '',
+        structured: true,
       });
     }
   } else if (src.type === 'jobicy') {
@@ -250,6 +290,21 @@ function readSource(src, body) {
         posted: toTime(j.pubDate),
         budget: money(j.salaryMin, j.salaryMax, j.salaryCurrency, j.salaryPeriod ? ' per ' + String(j.salaryPeriod).replace(/ly$/, '').replace('annual', 'year') : ''),
         location: j.jobGeo || '',
+        structured: true,
+      });
+    }
+  } else if (src.type === 'workingnomads') {
+    for (const j of json()) {
+      if (!j || !j.url || !j.title) continue;
+      out.push({
+        id: 'workingnomads#' + j.url,
+        title: decode(j.title) + (j.company_name ? ' — ' + decode(j.company_name) : ''),
+        matchText: [j.title, j.tags, j.category_name].filter(Boolean).join(' · '),
+        text: strip(j.description),
+        url: j.url,
+        posted: toTime(j.pub_date),
+        location: j.location || '',
+        structured: true,
       });
     }
   }
@@ -257,6 +312,30 @@ function readSource(src, body) {
 }
 
 // ---------- filters ----------
+// Can you (from MY_COUNTRY) take this role? Job boards give a location field; other posts are read for limits like "US only".
+function openToMe(g) {
+  if (!LOCATION_CHECK) return true;
+  const loc = String(g.location || '').trim();
+  if (g.structured && !/^(?:remote|location not stated)?$/i.test(loc)) {
+    if (/^anywhere$/i.test(loc)) return true; // Jobicy says just "Anywhere"
+    if (OPEN_PLACES && OPEN_PLACES.test(withPlaces(loc))) return true;
+    if (/time ?zone/i.test(loc) && TZ_OK.test(loc) && !RESTRICTED.test(withPlaces(loc))) return true;
+    return false; // a list of places that doesn't include you
+  }
+  // No location field: read the post. Allowed unless it limits who can apply ("US only", "must be based in the UK").
+  const t = withPlaces(g.title + ' ' + g.text);
+  if (OPEN_TEXT && OPEN_TEXT.test(t)) return true;
+  return !RESTRICTED.test(t);
+}
+// Long lists of countries become "Nigeria + 40 more countries" in the alert.
+function placeLine(loc) {
+  const parts = String(loc || '').split(/\s*,\s*/).filter(Boolean);
+  if (parts.length > 4 && MY_COUNTRY) {
+    const mine = parts.find((p) => p.toLowerCase().includes(MY_COUNTRY.toLowerCase()));
+    if (mine) return `${mine} + ${parts.length - 1} more countries`;
+  }
+  return cut(loc || 'Location not stated', 90);
+}
 function clientOk(g) {
   const all = [g.location, g.title, g.text].join(' ');
   if (g.currency && SKIP_CURRENCY.has(g.currency.toUpperCase())) return false;
@@ -274,6 +353,7 @@ function isGig(g) {
   const all = g.title + ' ' + g.text;
   if (EXCLUDE && EXCLUDE.test(g.matchText || all)) return false;
   if (!clientOk(g)) return false;
+  if (!openToMe(g)) return false;
   if (g.paidHelp) return OFFERS_TO_PAY.test(norm(g.title + ' ' + g.text)); // help forums: only people offering to pay
   if (g.forum && !isHiringPost(g.title, g.text)) return false;
   if (g.forum && !g.needsKeyword) return true; // the n8n and Make job boards are all automation work
@@ -297,6 +377,7 @@ const ago = (t) => {
 function message(g) {
   const lines = ['🔔 <b>New gig</b> · ' + htmlSafe(g.source), '', '<b>' + htmlSafe(cut(g.title, 200)) + '</b>'];
   if (g.budget) lines.push('💰 ' + htmlSafe(g.budget));
+  if (g.structured) lines.push('📍 ' + htmlSafe(placeLine(g.location)));
   if (g.text) lines.push('', htmlSafe(cut(g.text, 300)));
   lines.push('');
   if (g.posted) lines.push('🕒 Posted ' + ago(g.posted));
