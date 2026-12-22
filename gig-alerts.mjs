@@ -50,7 +50,22 @@ const LOCATION_CHECK = !!MY_COUNTRY;
 const OPEN_PLACES = anyOf([...words(cfg.openToRegions), MY_COUNTRY.toLowerCase()].filter(Boolean)); // job board location fields
 const OPEN_TEXT = anyOf(['africa', 'african', MY_COUNTRY.toLowerCase()].filter(Boolean)); // a post that names your country or region
 const TZ_OK = /\b(?:cet|cest|gmt|wat|utc\s?\+\s?[0-2]|europe(?:an)? time ?zones?)\b/i; // time-zone-only listings that fit West Africa
-const PLACES = '\\b(?:the )?(?:unitedstates|united states|usa|america|north america|americas|uk|united kingdom|great britain|britain|eu|europe|european union|canada|latam|latin america|australia|new zealand|india|germany|france|spain|poland|portugal|netherlands|brazil|mexico|philippines|singapore|uae|dubai|ireland|italy|sweden|switzerland|japan|apac|asia)';
+const PLACE_NAMES = 'unitedstates|united states|usa|america|north america|americas|uk|united kingdom|great britain|britain|eu|europe|european union|canada|latam|latin america|australia|new zealand|india|germany|france|spain|poland|portugal|netherlands|brazil|mexico|philippines|singapore|uae|dubai|ireland|italy|sweden|switzerland|japan|apac|asia';
+const PLACES = '\\b(?:the )?(?:' + PLACE_NAMES + ')';
+// A part of a job title that is only place names or codes, like "(UK)", ", DACH" or "(Remote, IND)"
+const PLACE_ONLY = new RegExp('^(?:the )?(?:' + PLACE_NAMES + '|us|ind|esp|deu|ger|fra|gbr|can|aus|bra|mex|dach|nordics|benelux|cee|anz|emea only|na|ca|de|fr|es|nl|pl|pt|br|mx|au|nz|ie|it|se|ch|jp|sg|ph|in|latam only|us only|uk only|eu only)$', 'i');
+function titleLimited(title) {
+  const t = withPlaces(String(title || '').split(' — ')[0]) // without the company name we add
+    .replace(/\b[mfwd]\/[mfwd](?:\/[mfwdx])?\b|\ball genders\b/gi, ''); // "(m/w/d)"
+  const segments = [...t.matchAll(/\(([^)]*)\)/g)].map((m) => m[1]).concat(t.split(/\s[-–—|·]\s|,\s*/).slice(1));
+  return segments.some((seg) => {
+    const parts = seg
+      .split(/\s*(?:[,/&+]|\band\b|\bor\b)\s*/i)
+      .map((p) => p.trim())
+      .filter((p) => p && !/^(?:remote|fully remote|hybrid|full[- ]?time|part[- ]?time|contract|freelance|permanent|temporary)$/i.test(p));
+    return parts.length > 0 && parts.every((p) => PLACE_ONLY.test(p));
+  });
+}
 const RESTRICTED = new RegExp(
   [
     PLACES + '[-\\s]*(?:only|based only|residents? only|citizens? only)\\b', // "US only", "UK residents only"
@@ -60,6 +75,10 @@ const RESTRICTED = new RegExp(
     '\\b(?:residents?|citizens?) of ' + PLACES + '\\b',
     '\\b(?:candidates|applicants|talent) (?:based )?(?:in|from|within) ' + PLACES + '\\b',
     '\\bremote\\s*[(,\\-–—:|]\\s*' + PLACES + '(?:\\s*only)?\\s*[),|]', // "(Remote, US)", "(remote, Poland, part-time)"
+    '\\bremote (?:within|in|across|from) ' + PLACES + '\\b', // "remote within the US"
+    PLACES + '[- ]based (?:candidates|applicants|employees|hires|talent|professionals|residents|team members|contractors|freelancers|roles?|positions?)\\b', // "US-based candidates"
+    '\\b(?:in|from|within) (?:one of )?(?:the )?following (?:\\d+ )?(?:us |unitedstates )?(?:states|countries|locations|regions)\\b', // "we hire in the following 41 states"
+    '\\b(?:all )?other unitedstates (?:locations|states|cities)\\b', // US pay zones: "all other U.S. locations"
   ].join('|'),
   'i'
 );
@@ -97,6 +116,10 @@ const sources = [
           url: 'https://himalayas.app/jobs/api/search?sort=recent&limit=20&q=' + encodeURIComponent(q) + (MY_COUNTRY ? '&country=' + encodeURIComponent(MY_COUNTRY) : ''),
         })),
         { source: 'Working Nomads', type: 'workingnomads', url: 'https://www.workingnomads.com/api/exposed_jobs/' },
+        { source: 'Dynamite Jobs', type: 'dynamite', url: 'https://dynamitejobs.com/remote-jobs' },
+        { source: 'Remote Africa', type: 'remoteafrica', url: 'https://remoteafrica.io/remote-jobs/ng' },
+        { source: 'NoDesk', type: 'rss', url: 'https://nodesk.co/remote-jobs/index.xml' },
+        { source: 'Jobspresso', type: 'rss', url: 'https://jobspresso.co/feed/?post_type=job_listing' },
         // Hacker News "Who is hiring?" posts that say remote worldwide / global / Africa
         ...['remote worldwide', 'remote global', 'remote africa'].map((q) => ({
           source: 'Hacker News · Who is hiring',
@@ -109,6 +132,7 @@ const sources = [
   ...(sixHourlyDue
     ? [
         { source: 'Remotive', type: 'remotive', url: 'https://remotive.com/api/remote-jobs?search=automation&limit=50' },
+        { source: 'Jobicy', type: 'jobicy', url: 'https://jobicy.com/api/v2/remote-jobs?count=50&tag=automation' },
         { source: 'Jobicy', type: 'jobicy', url: 'https://jobicy.com/api/v2/remote-jobs?count=50&geo=anywhere' },
       ]
     : []),
@@ -181,7 +205,7 @@ function parseFeed(xml) {
     return {
       title: strip(decode(tag('title'))),
       link: decode(link).trim(),
-      text: strip(decode(tag('description') || tag('content:encoded') || tag('content') || tag('summary'))),
+      text: strip(decode([tag('description'), tag('content:encoded'), tag('content'), tag('summary')].sort((a, b) => b.length - a.length)[0] || '')),
       date: tag('pubDate') || tag('published') || tag('updated') || tag('dc:date'),
       guid: strip(tag('guid') || tag('id')),
       extra: strip(tag('type')),
@@ -307,6 +331,44 @@ function readSource(src, body) {
         structured: true,
       });
     }
+  } else if (src.type === 'dynamite') {
+    // the job list is in the page as window.__PINIA_STATE__
+    const m = body.match(/window\.__PINIA_STATE__\s*=\s*("(?:[^"\\]|\\.)*")/);
+    if (!m) throw new Error('job list not found on the page');
+    const regionName = new Intl.DisplayNames(['en'], { type: 'region' });
+    const place = (p) => (/^[A-Z]{2}$/.test(p) ? regionName.of(p) : String(p).replace(/-/g, ' '));
+    for (const j of JSON.parse(JSON.parse(m[1])).openJobs?.jobs || []) {
+      if (!j || !j.slug || !j.title) continue;
+      const company = j.company || {};
+      const sal = j.salary || {};
+      out.push({
+        id: 'dynamite#' + (j.id || j.slug),
+        title: decode(j.title) + (company.name ? ' — ' + decode(company.name) : ''),
+        matchText: [j.title, ...(j.skills || []).map((x) => (typeof x === 'string' ? x : x?.name?.display || x?.slug || ''))].join(' · '),
+        text: '',
+        url: 'https://dynamitejobs.com/company/' + encodeURIComponent(company.usernameLow || company.username || '') + '/remote-job/' + encodeURIComponent(j.slug),
+        posted: toTime(j.publishedAt),
+        budget: [j.type?.name?.display, sal.public ? money(sal.from, sal.to, sal.currency, sal.type ? ' per ' + String(sal.type).replace(/ly$/, '') : '') : ''].filter(Boolean).join(' · '),
+        location: (j.locationSlugs || []).map(place).join(', '),
+        structured: true,
+      });
+    }
+  } else if (src.type === 'remoteafrica') {
+    // a board for African professionals: every job is open to Africa. Its public page shows the latest jobs (no dates).
+    const payload = [...body.matchAll(/self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)/g)].map((x) => JSON.parse('"' + x[1] + '"')).join('');
+    for (const [raw] of payload.matchAll(/\{"slug":"[^"]+","position":"[^"]+"[^{}]*\}/g)) {
+      let j;
+      try { j = JSON.parse(raw); } catch { continue; }
+      out.push({
+        id: 'remoteafrica#' + j.slug,
+        title: decode(j.position) + (j.companyName ? ' — ' + decode(j.companyName) : ''),
+        matchText: [j.position, j.categoryName].filter(Boolean).join(' · '),
+        text: j.categoryName ? 'Category: ' + j.categoryName : '',
+        url: 'https://remoteafrica.io/jobs/' + encodeURIComponent(j.slug),
+        location: 'Africa',
+        structured: true,
+      });
+    }
   }
   return out.map((g) => ({ ...g, source: src.source }));
 }
@@ -316,6 +378,7 @@ function readSource(src, body) {
 function openToMe(g) {
   if (!LOCATION_CHECK) return true;
   const loc = String(g.location || '').trim();
+  if (titleLimited(g.title)) return false; // e.g. "Complaints Specialist, UK", "Support Agent (DACH)"
   if (g.structured && !/^(?:remote|location not stated)?$/i.test(loc)) {
     if (/^anywhere$/i.test(loc)) return true; // Jobicy says just "Anywhere"
     if (OPEN_PLACES && OPEN_PLACES.test(withPlaces(loc))) return true;
