@@ -13,10 +13,12 @@ Every 10 minutes GitHub runs `gig-alerts.mjs`, which checks:
 | n8n and Make help forums | Questions where the person offers to pay ("willing to pay", "looking to hire"…) | Every hour |
 | Bubble Forum → Jobs | Hiring posts that mention your keywords | Every hour |
 | Himalayas | Remote jobs for your search words that are open to your country (`MY_COUNTRY`), newest first | Every hour |
-| RemoteOK, We Work Remotely, Working Nomads | Remote jobs whose title matches your keywords | Every hour |
+| RemoteOK, We Work Remotely, Working Nomads, Dynamite Jobs | Remote jobs whose title matches your keywords | Every hour |
+| Remote Africa | The latest jobs on its public Nigeria page (all open to Africa) | Every hour |
+| NoDesk, Jobspresso | Remote jobs whose title matches your keywords | Every hour |
 | Hacker News → Who is hiring? | Monthly-thread job posts that say remote worldwide, global or Africa | Every hour |
 | Remotive | Remote jobs whose title matches your keywords | Every 6 hours |
-| Jobicy | "Anywhere" remote jobs whose title matches your keywords | Every 6 hours |
+| Jobicy | Remote automation jobs, plus "Anywhere" jobs, whose title matches your keywords | Every 6 hours |
 | Your own feeds | Anything in `extraRssFeeds`, like Google Alerts (see below) | Every 10 min |
 
 It skips "I'm offering my services" posts, commission-only roles, clients in the countries and currencies you choose, and budgets under your minimum. With `MY_COUNTRY` set, it also skips roles you can't apply to from your country, such as "US only" (see [Only roles open to you](#only-roles-open-to-you)). It never sends the same gig twice.
@@ -74,11 +76,12 @@ After that it runs by itself, but see step 7 for the 10-minute timing.
 GitHub's own schedule is "best effort". In practice it has only started this workflow every 3–6 hours. A free outside timer fixes that by pressing **Run workflow** for you every 10 minutes through GitHub's API. GitHub's schedule stays on as a backup.
 
 **a. Create a GitHub token that can only start this bot**
-1. Open **github.com/settings/personal-access-tokens/new** (Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token).
-2. **Token name:** `gig-alerts timer`. **Expiration:** the longest offered. Set yourself a reminder to renew it.
-3. **Repository access:** **Only select repositories** → `gig-alerts`.
-4. **Permissions → Repository permissions → Actions:** **Read and write**. Leave everything else as it is.
-5. Click **Generate token** and copy it (it starts with `github_pat_`).
+1. Open this link. It fills in the name, a 1-year expiry and the one permission needed (Actions: read and write):
+   **https://github.com/settings/personal-access-tokens/new?name=gig-alerts+timer&description=Lets+cron-job.org+start+the+gig-alerts+bot&target_name=Devzane&expires_in=366&actions=write**
+   (Or go to Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token, and fill in the same.)
+2. Under **Repository access**, choose **Only select repositories**, then `gig-alerts`. GitHub can't pre-fill this part. Don't choose "All repositories".
+3. Check that **Permissions** shows only **Actions: Read and write** (GitHub adds **Metadata: Read** by itself).
+4. Click **Generate token** and copy it (it starts with `github_pat_`). Set yourself a reminder to renew it in a year.
 
 This token can start and manage runs of `gig-alerts`. It can't change your code, read your secrets or touch your other repositories. You can delete it any time on the same settings page.
 
@@ -124,8 +127,8 @@ Edit `config.json` on GitHub (open it, then click the pencil icon). Lists are in
 
 With the `MY_COUNTRY` variable set (step 5), every gig is checked for where applicants may live:
 
-- **Job boards with a location field** (RemoteOK, We Work Remotely, Himalayas, Working Nomads, Remotive, Jobicy): the location must name your country, or a region that covers it. That means worldwide, anywhere in the world, global, Africa, West Africa or EMEA. A CET/GMT/UTC+1 time zone also counts, because it matches West African working hours (WAT is UTC+1). Lists that name other countries only, like "US Only", "Europe" or "USA, Canada, South Africa", are skipped. "South Africa" doesn't count as Africa.
-- **Freelance and forum posts** (Freelancer.com, the n8n, Make and Bubble forums, Hacker News): these rarely state a location, so they're kept unless they limit who can apply, for example "US only", "must be based in the UK", "authorized to work in the United States" or "Remote (US)".
+- **Job boards with a location field** (RemoteOK, We Work Remotely, Himalayas, Working Nomads, Dynamite Jobs, Remotive, Jobicy, Remote Africa): the location must name your country, or a region that covers it. That means worldwide, anywhere in the world, global, Africa, West Africa or EMEA. A CET/GMT/UTC+1 time zone also counts, because it matches West African working hours (WAT is UTC+1). Lists that name other countries only, like "US Only", "Europe" or "USA, Canada, South Africa", are skipped. "South Africa" doesn't count as Africa.
+- **Freelance and forum posts** (Freelancer.com, the n8n, Make and Bubble forums, Hacker News, NoDesk, Jobspresso): these rarely state a location, so they're kept unless they limit who can apply, for example "US only", "must be based in the UK", "authorized to work in the United States" or "Remote (US)".
 - **Alerts from job boards show a 📍 line** with the allowed locations, for example "📍 Worldwide" or "📍 Nigeria + 40 more countries".
 
 To add a region, put it in `openToRegions` in `config.json`. To turn the check off, delete the `MY_COUNTRY` variable.
