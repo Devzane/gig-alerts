@@ -1,5 +1,10 @@
 # Gig alerts
 
+> **Stop checking job boards by hand.** Gig alerts watches 14+ sources for paid n8n, Make and AI automation work and sends matches to your Telegram, checked every 10 minutes. Runs free on GitHub Actions.
+>
+> **Estimated time saved:** about 1 hour a day (14 sites × 2 checks × ~2 min). Live since 18 Dec 2026.
+
+
 Free AI automation gig alerts on Telegram, run by GitHub Actions. You don't need a server, a credit card or a computer that stays on.
 
 Every 10 minutes GitHub runs `gig-alerts.mjs`, which checks:
